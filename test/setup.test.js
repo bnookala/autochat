@@ -30,16 +30,19 @@ test('autochat setup: the lounge while autochat runs, and how to get the app', {
   assert.match(without.stdout, /macos\/scripts\/build-app\.sh --install/)
   assert.doesNotMatch(without.stdout, /launch/)
 
-  // A config from before always-on: its old keys change nothing, and setup leaves them be.
+  // A config from before always-on: its old keys change nothing, and setup leaves them be...
   const old = path.join(tmp, 'cli-app')
   fs.mkdirSync(old, { recursive: true })
-  fs.writeFileSync(path.join(old, 'config.json'), JSON.stringify({ launch: 'off', countdownSeconds: 5, focus: 'never', idleMs: 1000, tmuxSplit: 'h' }))
+  fs.writeFileSync(path.join(old, 'config.json'), JSON.stringify({ launch: 'app', countdownSeconds: 5, focus: 'never', idleMs: 1000, tmuxSplit: 'h' }))
   const withIt = run('cli-app', withApp)
   assert.equal(withIt.status, 0, withIt.stderr)
   assert.match(withIt.stdout, /While autochat runs \(AutoChat\.app, in your menu bar\), you're in the lounge/)
   assert.match(withIt.stdout, /room {6}#lobby\n/)
   assert.doesNotMatch(withIt.stdout, /Get the menu bar app|paused|launch/)
-  assert.equal(JSON.parse(fs.readFileSync(path.join(old, 'config.json'), 'utf8')).launch, 'off')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(old, 'config.json'), 'utf8')).launch, 'app')
+  // ...except the app's old Pause (launch: off), which keeps you out of the lounge.
+  fs.writeFileSync(path.join(old, 'config.json'), JSON.stringify({ launch: 'off' }))
+  assert.match(run('cli-app', withApp).stdout, /room {6}#lobby \(lounge off: autochat config lounge on\)/)
 
   fs.writeFileSync(path.join(old, 'config.json'), JSON.stringify({ lounge: 'off' }))
   assert.match(run('cli-app', withApp).stdout, /room {6}#lobby \(lounge off: autochat config lounge on\)/)

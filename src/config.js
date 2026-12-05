@@ -3,7 +3,9 @@ import path from 'node:path'
 import { home, ensureDir } from './paths.js'
 import { DEFAULT_ROOM, parseRoom } from './protocol.js'
 
-// Keys from older versions (launch, tmuxSplit, idleMs, countdownSeconds, focus) are ignored.
+// Keys from older versions (launch, tmuxSplit, idleMs, countdownSeconds, focus) are ignored, except
+// that `launch: "off"`, which the app's Pause wrote, reads as `lounge: "off"` (#118): whoever
+// paused autochat stays out of the lounge.
 export const DEFAULTS = {
   room: DEFAULT_ROOM,
   // on | off: in the lounge's room while autochat runs
@@ -16,6 +18,8 @@ export const DEFAULTS = {
 }
 
 export const LOUNGE_MODES = ['on', 'off']
+// Settings `autochat config` no longer takes: always on (#118) has nothing left for them to do.
+export const REMOVED_KEYS = ['launch', 'tmuxSplit', 'idleMs', 'countdownSeconds', 'focus']
 export const DOORBELL_MODES = ['on', 'off']
 
 export const configPath = () => path.join(home(), 'config.json')
@@ -24,6 +28,7 @@ export function loadConfig () {
   let cfg = {}
   try { cfg = JSON.parse(fs.readFileSync(configPath(), 'utf8')) } catch {}
   const merged = { ...DEFAULTS, ...cfg }
+  if (cfg?.launch === 'off' && cfg.lounge === undefined) merged.lounge = 'off'
   try { parseRoom(merged.room) } catch { merged.room = DEFAULT_ROOM }
   return merged
 }

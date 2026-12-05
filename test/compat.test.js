@@ -125,3 +125,23 @@ test('P2P identifiers keep the lolchat names, so old and new peers still meet', 
   assert.equal(handleFor('00'.repeat(32)), 'bold-robin-2c', 'handles are derived as before')
   assert.equal(parseRoom('lc1-brave-otter-abcd2345efgh').isPublic, false, 'old invite codes still parse')
 })
+
+test('a pause from before always on (launch: off) keeps you out of the lounge; config launch is gone', () => {
+  const home = path.join(tmp, 'paused')
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ room: 'lobby', launch: 'off', idleMs: 45000 }))
+  const env = { AUTOCHAT_HOME: home }
+  assert.equal(JSON.parse(cli(['config', 'lounge'], env).stdout), 'off', 'the old pause reads as the lounge off')
+  const launch = cli(['config', 'launch', 'off'], env)
+  assert.equal(launch.status, 1)
+  assert.match(launch.stderr, /launch is gone: autochat stays in the lounge while it runs\. To stay out of it: autochat config lounge off/)
+  assert.equal(cli(['config', 'countdownSeconds', '10'], env).status, 1)
+  // Joining again is a choice: the lounge key wins over the old pause from then on.
+  assert.equal(cli(['config', 'lounge', 'on'], env).status, 0)
+  assert.equal(JSON.parse(cli(['config', 'lounge'], env).stdout), 'on')
+  // A config that was never paused, or isn't an object, is in the lounge.
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ launch: 'app' }))
+  assert.equal(JSON.parse(cli(['config', 'lounge'], env).stdout), 'on')
+  fs.writeFileSync(path.join(home, 'config.json'), 'null')
+  assert.equal(JSON.parse(cli(['config', 'lounge'], env).stdout), 'on')
+})

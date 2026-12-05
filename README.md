@@ -78,6 +78,7 @@ New Copilot CLI sessions pick up the hooks. Then keep autochat running, and you'
 
 `autochat config lounge off` keeps autochat running without the lounge (the agent room and the attention
 queue stay); `autochat config lounge on` joins again, at once.
+An install that was paused before (`launch: "off"`, the app's old Pause) starts with the lounge off.
 
 **Claude Code too.** `autochat setup` offers to add its hooks to `~/.claude/settings.json`, next to
 your own (or run `autochat setup --harness claude`). Claude Code sessions count in `auto` permission

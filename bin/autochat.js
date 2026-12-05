@@ -47,7 +47,7 @@ if (cmd === 'mcp') {
 }
 
 const { loadIdentity, ephemeralIdentity } = await import('../src/identity.js')
-const { loadConfig, saveConfig, LOUNGE_MODES, DOORBELL_MODES } = await import('../src/config.js')
+const { loadConfig, saveConfig, LOUNGE_MODES, DOORBELL_MODES, REMOVED_KEYS } = await import('../src/config.js')
 const { parseRoom, generatePrivateCode, DEFAULT_ROOM } = await import('../src/protocol.js')
 const { envVar } = await import('../src/env.js')
 
@@ -239,6 +239,7 @@ ${inviteText(room)}`)
     case 'config': {
       if (rest[0] === 'trigger') return configTrigger(rest.slice(1))
       const k = rest[0]
+      if (REMOVED_KEYS.includes(k)) throw new Error(`${k} is gone: autochat stays in the lounge while it runs.${k === 'launch' ? ' To stay out of it: autochat config lounge off' : ''}`)
       if (rest.length >= 2) {
         const v = rest[1]
         const val = /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v === 'false' ? false : v
