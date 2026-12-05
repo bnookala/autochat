@@ -1,5 +1,4 @@
 import Foundation
-import AutoChatCore
 import ServiceManagement
 
 /// "Launch at login" via SMAppService (only meaningful when running from the .app bundle).
@@ -19,36 +18,33 @@ enum LoginItem {
             try SMAppService.mainApp.unregister()
         }
     }
-}
 
-/// Reads and writes the CLI's own config, so "Pause autochat" is the same switch as
-/// `autochat config launch off`.
-enum AutochatConfig {
-    private static let resumeKey = "resumeLaunchValue"
+    /// Set once the first launch has turned the login item on.
+    static let enabledOnceKey = "openAtLoginEnabledOnce"
 
-    static func launch(paths: AutochatPaths) -> String? {
-        guard let data = FileManager.default.contents(atPath: paths.configPath),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return json["launch"] as? String
-    }
-
-    static func isPaused(paths: AutochatPaths) -> Bool {
-        launch(paths: paths) == "off"
-    }
-
-    /// Runs `autochat config launch off`, or restores the previous value when resuming.
-    static func setPaused(_ paused: Bool, paths: AutochatPaths, binary: AutochatBinary) async -> Bool {
-        let value: String
-        if paused {
-            let current = launch(paths: paths) ?? "auto"
-            if current != "off" { UserDefaults.standard.set(current, forKey: resumeKey) }
-            value = "off"
-        } else {
-            value = UserDefaults.standard.string(forKey: resumeKey) ?? "auto"
+    /// AutoChat opens at login by default, so it's always running: its first launch turns the
+    /// login item on, once. Turned off later (in the menu, or System Settings), it stays off.
+    /// Not for someone who paused autochat before (`paused`). Only from the .app bundle, so
+    /// never in tests or snapshot rendering.
+    static func enableOnFirstLaunch(
+        defaults: UserDefaults = .standard, available: Bool = LoginItem.isAvailable, paused: Bool = false,
+        enable: () throws -> Void = { if !LoginItem.isEnabled { try LoginItem.set(true) } }
+    ) {
+        guard available, !defaults.bool(forKey: enabledOnceKey) else { return }
+        defaults.set(true, forKey: enabledOnceKey)
+        guard !paused else { return }
+        do {
+            try enable()
+        } catch {
+            DebugLog.log("open at login: \(error)")
         }
-        let env = binary.environment()
-        return await Task.detached {
-            DaemonLocator.run(binary.path, ["config", "launch", value], environment: env, timeout: 10) != nil
-        }.value
+    }
+
+    /// Whether this config is the app's old Pause (`launch: "off"`, from before always on, with no
+    /// `lounge` of its own): whoever paused autochat didn't ask for it at every login either.
+    static func wasPaused(configPath: String) -> Bool {
+        guard let data = FileManager.default.contents(atPath: configPath),
+              let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return config["lounge"] == nil && config["launch"] as? String == "off"
     }
 }
