@@ -324,8 +324,14 @@ async function openRexTab (ctx, rex, procs, agent, cmd) {
   return { opened: 'new-tab', detail: `${cmd.join(' ')}, in a new tab of Rex's ${REX_SESSION_LABEL} session${created ? ' (new)' : ''}` }
 }
 
+// Terminal types the line into the user's login shell, which isn't always a POSIX one: fish reads
+// a backslash inside single quotes, and tcsh a !, so a cwd with either (or a control character) is
+// left out rather than quoted.
+const typeable = (s) => !/[\\!\x00-\x1f\x7f]/.test(s)
+
 async function openTerminalWindow (ctx, agent, cmd) {
-  const cwd = directory(agent.cwd)
+  const dir = directory(agent.cwd)
+  const cwd = dir && typeable(dir) ? dir : null
   const line = `${cwd ? `cd ${shq(cwd)} && ` : ''}${cmd.map(shq).join(' ')}`
   const r = await ctx.run('osascript', [...TERMINAL_SCRIPT.flatMap(l => ['-e', l]), line], { timeoutMs: 8000 })
   if (r.code !== 0) throw new Error(`couldn't open a Terminal window: ${firstLine(r.stderr) || `osascript failed (${r.code})`}`)

@@ -6,7 +6,8 @@ import { sanitize } from '../text.js'
 // Hello: an agent connects, its hello is parsed, it gets a welcome and a resume token, and a
 // resume reclaims the same agent. See docs/agent-room/hello.md.
 
-const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
+// As isValidSessionId in src/paths.js: it starts with a letter or digit, so it's never an option.
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 
 // The hello's `terminal`: where the harness shows its session, for agents.open (human.js). Kept
 // on the agent only: it's on no card and in no snapshot. A field that doesn't look right is null.

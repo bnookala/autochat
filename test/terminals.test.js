@@ -272,6 +272,13 @@ test('no Rex (AUTOCHAT_REX=off, no server, no app open): the resume command in a
   assert.equal(g.calls[0].at(-1), `cd '${g.dir}/it'\\''s here' && 'pi' '--session' 'abc123'`)
   await g.open({ id: 'a1', name: 'pi-x', harness: 'pi', harnessPid: null, cwd: path.join(g.dir, 'gone') })
   assert.equal(g.calls[1].at(-1), "'pi' '--resume'")
+  // fish reads a backslash inside single quotes, and tcsh a !: a cwd with either is left out too.
+  for (const name of ['x\\\';open -a Calculator;#', 'hey!there']) {
+    const weird = path.join(g.dir, name)
+    fs.mkdirSync(weird)
+    await g.open({ id: 'a1', name: 'pi-x', harness: 'pi', harnessPid: null, sessionId: 'abc123', cwd: weird })
+    assert.equal(g.calls.at(-1).at(-1), "'pi' '--session' 'abc123'")
+  }
   // osascript failing.
   const h = fixture({ rex: false, answers: { osascript: () => ({ code: 1, stdout: '', stderr: 'execution error: Not authorized to send Apple events to Terminal. (-1743)\n' }) } })
   await assert.rejects(h.open({ id: 'a1', name: 'codex-x', harness: 'codex', harnessPid: 400, shared: true }), { message: "couldn't open a Terminal window: execution error: Not authorized to send Apple events to Terminal. (-1743)" })
@@ -320,6 +327,9 @@ test('agents that left, and harnesses autochat can\'t resume', async () => {
   assert.deepEqual(await resumeCommand({ harness: 'copilot', sessionId: '$(rm -rf ~)' }), ['copilot', '--resume'])
   assert.deepEqual(await resumeCommand({ harness: 'opencode', sessionId: 'ses_abc' }), ['opencode', '-s', 'ses_abc'])
   assert.deepEqual(await resumeCommand({ harness: 'opencode' }), ['opencode'])
+  // Nor ones that would be read as an option, like Codex's --yolo (no sandbox, no approvals).
+  assert.deepEqual(await resumeCommand({ harness: 'codex', sessionId: '--yolo' }), ['codex', 'resume'])
+  assert.deepEqual(await resumeCommand({ harness: 'claude', sessionId: '--dangerously-skip-permissions' }, { run: () => assert.fail('asked') }, null), ['claude', '--resume'])
 })
 
 test('the rex binary: AUTOCHAT_REX, else rex on PATH, else $REX_BIN_DIR/rex, else the Rex Server app\'s', () => {

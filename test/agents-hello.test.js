@@ -263,7 +263,7 @@ test('the hello\'s terminal: kept on the agent only, each field checked; `sessio
   assert.deepEqual(ok(await c.cmd('session', { sessionId: '01a19f95-d3ba-70d1-9923-51b76cd8291f' })), {})
   assert.equal(agentOf(c).sessionId, '01a19f95-d3ba-70d1-9923-51b76cd8291f')
   assert.equal(room._sessionAgent({ harness: 'codex', sessionId: '01a19f95-d3ba-70d1-9923-51b76cd8291f', pid: 1 })?.id, c.welcome.agent.id, 'not the one that joined last (d)')
-  for (const sessionId of [undefined, '', 'a b', 'x'.repeat(129), 7]) {
+  for (const sessionId of [undefined, '', 'a b', 'x'.repeat(129), 7, '--yolo', '-x', '_x']) {
     assert.equal((await c.cmd('session', { sessionId })).error, 'sessionId must be a session id')
   }
   assert.equal(agentOf(c).sessionId, '01a19f95-d3ba-70d1-9923-51b76cd8291f')
