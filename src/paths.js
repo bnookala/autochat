@@ -52,6 +52,8 @@ export function ensureDir (d) {
   return d
 }
 
+// A session id goes into commands (`codex resume <id>`): it starts with a letter or digit, so it's
+// never read as an option.
 export function isValidSessionId (id) {
-  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)
+  return typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id)
 }
