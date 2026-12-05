@@ -2,9 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import createTestnet from 'hyperdht/testnet.js'
 import { tmpDir } from './helpers/tmp.js'
 
 const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'autochat.js')
@@ -25,7 +24,6 @@ const env = {
   HOME: path.join(tmp, 'home'),
   AUTOCHAT_HOME: process.env.AUTOCHAT_HOME,
   COPILOT_HOME: process.env.COPILOT_HOME,
-  AUTOCHAT_LAUNCH_RECORD: path.join(tmp, 'launches.jsonl'),
   AUTOCHAT_APP_DIRS: path.join(tmp, 'no-apps'),
   AUTOCHAT_HARNESS_PATH: path.join(tmp, 'no-harnesses'),
   AUTOCHAT_DEBUG: '1'
@@ -146,35 +144,49 @@ test('Copilot adapter: hook payloads map to SessionEvents, with the mode from it
   assert.deepEqual(Object.keys(a.detect(H.harnessContext({ env }))).sort(), ['binary', 'installed', 'paths'])
 })
 
-test('autochat hook --harness: the old form is copilot; unknown harnesses are ignored quietly; the trigger config applies', () => {
+test('autochat hook --harness: the old form is copilot; unknown harnesses are ignored quietly; the trigger config applies', async (t) => {
+  // A stand-in core: what each hook sends it.
+  const { serve } = await import('../src/ipc.js')
+  const got = []
+  const server = await serve((m) => { got.push(m); return {} })
+  t.after(() => server.close())
+  const hook = (args, input) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [BIN, 'hook', ...args], { env })
+    let stderr = ''
+    c.stderr.on('data', (d) => { stderr += d })
+    c.stdin.end(input)
+    c.on('close', () => {
+      const n = got.length
+      resolve({ result: JSON.parse(stderr.trim().split('\n').pop()), msg: n ? got[n - 1] : null })
+      got.length = 0
+    })
+  })
+  const fields = (m) => [m.type, m.harness, m.sessionId, m.kind, m.mode, m.autonomy]
+
   copilotSession('h-plan', 'plan')
   const payload = JSON.stringify({ sessionId: 'h-plan', toolName: 'bash', cwd: '/x' })
-  assert.equal(cli(['hook', 'preToolUse'], payload).result.action, 'ignored', 'plan mode does not count by default')
-  assert.equal(cli(['hook', '--harness', 'copilot', 'preToolUse'], payload).result.action, 'ignored')
-  assert.equal(cli(['hook', '--harness=copilot', 'preToolUse'], payload).result.action, 'ignored')
+  for (const args of [['preToolUse'], ['--harness', 'copilot', 'preToolUse'], ['--harness=copilot', 'preToolUse']]) {
+    const r = await hook(args, payload)
+    assert.equal(r.result.action, 'delivered')
+    assert.deepEqual(fields(r.msg), ['hook', 'copilot', 'h-plan', 'activity', 'plan', 'interactive'], 'plan mode does not count by default')
+  }
 
   const quiet = spawnSync(process.execPath, [BIN, 'hook', '--harness', 'nope', 'Stop'], { input: payload, env: { ...env, AUTOCHAT_DEBUG: '' }, encoding: 'utf8' })
   assert.deepEqual([quiet.status, quiet.stdout, quiet.stderr], [0, '', ''])
-  assert.equal(cli(['hook', '--harness', 'nope', 'Stop'], payload).result.action, 'unknown-harness')
-  assert.equal(cli(['hook', '--harness'], payload).result.action, 'unknown-harness')
-  assert.equal(cli(['hook', '--harness', 'claude', 'Stop'], payload).result.action, 'no-session', 'no claude session id in it')
+  assert.deepEqual(await hook(['--harness', 'nope', 'Stop'], payload), { result: { action: 'unknown-harness' }, msg: null })
+  assert.deepEqual(await hook(['--harness'], payload), { result: { action: 'unknown-harness' }, msg: null })
+  assert.deepEqual(await hook(['--harness', 'claude', 'Stop'], payload), { result: { action: 'no-session' }, msg: null }, 'no claude session id in it')
 
-  // `autochat config trigger copilot autopilot,plan`: now plan mode opens autochat.
+  // `autochat config trigger copilot autopilot,plan`: now plan mode counts as working on its own.
   const set = cli(['config', 'trigger', 'copilot', 'autopilot,plan'])
   assert.equal(set.code, 0, set.stderr)
   assert.deepEqual(JSON.parse(set.stdout).copilot, ['autopilot', 'plan'])
   assert.deepEqual(JSON.parse(cli(['config', 'trigger', 'copilot']).stdout), ['autopilot', 'plan'])
-  const r = cli(['hook', 'preToolUse'], payload, { TMUX: '/x/tmux,1,0', TMUX_PANE: '%1' })
-  assert.equal(r.result.action, 'launched')
-  assert.equal(r.stdout, '')
-  const spooled = fs.readdirSync(path.join(env.AUTOCHAT_HOME, 'run')).filter(f => f.startsWith('spool-'))
-  const msg = JSON.parse(fs.readFileSync(path.join(env.AUTOCHAT_HOME, 'run', spooled[0]), 'utf8'))
-  assert.deepEqual([msg.type, msg.harness, msg.sessionId, msg.kind, msg.mode, msg.autonomy], ['hook', 'copilot', 'h-plan', 'activity', 'plan', 'autonomous'])
+  assert.deepEqual(fields((await hook(['preToolUse'], payload)).msg), ['hook', 'copilot', 'h-plan', 'activity', 'plan', 'autonomous'])
 
   assert.equal(cli(['config', 'trigger', 'copilot', 'never']).code, 0)
-  fs.rmSync(path.join(env.AUTOCHAT_HOME, 'run'), { recursive: true, force: true })
   copilotSession('h-auto', 'autopilot')
-  assert.equal(cli(['hook', 'preToolUse'], JSON.stringify({ sessionId: 'h-auto' })).result.action, 'ignored', 'never: not even autopilot')
+  assert.equal((await hook(['preToolUse'], JSON.stringify({ sessionId: 'h-auto' }))).msg.autonomy, 'interactive', 'never: not even autopilot')
   assert.equal(cli(['config', 'trigger', 'copilot', 'default']).code, 0)
   assert.deepEqual(JSON.parse(cli(['config', 'trigger']).stdout).copilot, ['autopilot'])
   const bad = cli(['config', 'trigger', 'copilot', 'yolo'])
@@ -224,18 +236,16 @@ test('observers: each adapter fallback watcher feeds adopt(live, harness)', asyn
   assert.deepEqual(copilot.liveSessions({ trigger: 'never' }).filter(l => l.running), [])
 })
 
-const FAST = { graceMs: 1200, heartbeatMs: 300, expireMs: 3000, refreshMs: [300, 800, 1500, 2500], refreshEveryMs: 2000 }
-function mk (testnet, config = {}) {
+// A core that's never started: sessions don't need the lounge.
+function mk () {
   const focused = []
   const c = new Controller({
     identity: ephemeralIdentity(),
-    config: { room: 'lc1-harness-' + Math.random().toString(36).slice(2, 12), idleMs: 300, announce: false, countdownSeconds: 30, ...config },
-    bootstrap: testnet.bootstrap,
-    roomOpts: FAST,
+    config: { room: 'lc1-harness-' + Math.random().toString(36).slice(2, 12), announce: false },
     focus: (o, harness) => focused.push([o, harness]),
     notify: () => {},
-    bannerMs: 300,
     requestLingerMs: 500,
+    idleMs: 300,
     watchLogs: false
   })
   c.focused = focused
@@ -243,10 +253,8 @@ function mk (testnet, config = {}) {
 }
 const hook = (harness, sid, kind, extra = {}) => ({ type: 'hook', harness, sessionId: sid, kind, autonomy: 'autonomous', cwd: '/w/' + sid, ts: Date.now(), origin: { tmuxPane: '%' + sid }, ...extra })
 
-test('Controller: sessions keyed by harness:sid, harness in the snapshot, autonomy decides presence', { timeout: 60000 }, async (t) => {
-  const testnet = await createTestnet(3)
-  t.after(() => testnet.destroy())
-  const c = mk(testnet)
+test('Controller: sessions keyed by harness:sid, harness in the snapshot, autonomy decides which count', { timeout: 60000 }, async (t) => {
+  const c = mk()
   t.after(() => c.shutdown())
 
   assert.equal(c.handle(hook('claude', 'same', 'activity', { autonomy: 'interactive' })).tracked, false, 'interactive sessions never count')
@@ -254,7 +262,6 @@ test('Controller: sessions keyed by harness:sid, harness in the snapshot, autono
   assert.equal(c.handle(hook('claude', 'same', 'start')).tracked, false, 'starting is not working')
   c.handle(hook('claude', 'same', 'activity'))
   c.handle(hook('copilot', 'same', 'activity'))
-  assert.equal(c.phase, 'room')
   assert.deepEqual([...c.sessions.keys()], ['claude:same', 'copilot:same'])
   assert.deepEqual(c.snapshot().sessions, [
     { sid: 'same', state: 'running', cwd: '/w/same', harness: 'claude' },
@@ -281,14 +288,14 @@ test('Controller: sessions keyed by harness:sid, harness in the snapshot, autono
   assert.equal(c.sessions.has('gemini:g1'), false)
   c.handle(hook('copilot', 'same', 'idle', { summary: 'all tests pass' }))
   await new Promise(resolve => setTimeout(resolve, 600))
-  assert.equal(c.countdown.reason, 'idle')
-  assert.equal(c.countdown.summary, 'all tests pass')
+  assert.deepEqual(c.snapshot().attention.map(a => [a.harness, a.title, a.summary]), [
+    ['gemini', 'Gemini CLI is waiting for you', null],
+    ['copilot', 'Copilot CLI is waiting for you', 'all tests pass']
+  ])
 })
 
 test('Controller: hook messages from before adapters still work, and their snapshot entries look as before', { timeout: 60000 }, async (t) => {
-  const testnet = await createTestnet(3)
-  t.after(() => testnet.destroy())
-  const c = mk(testnet)
+  const c = mk()
   t.after(() => c.shutdown())
   assert.equal(c.handle({ type: 'hook', sessionId: 'old', kind: 'activity', mode: 'plan', ts: Date.now() }).tracked, false)
   assert.equal(c.handle({ type: 'hook', sessionId: 'old', kind: 'activity', mode: 'autopilot', cwd: '/w/old', ts: Date.now() }).tracked, true)
